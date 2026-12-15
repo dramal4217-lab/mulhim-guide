@@ -1,6 +1,6 @@
 """Build an editable Word (.docx) version of the detailed dossier from its HTML.
 
-usage: python3 docx_dossier.py <dossier.html> <cover.png> <out.docx>
+usage: python3 docx_dossier.py <doc.html> <cover.png|-> <out.docx> [dossier|summary|qa]
 
 Walks the dossier HTML (sections, headings, paragraphs, tables, cards, boxes,
 lists, images, governance tags) and writes the same content as native Word
@@ -232,6 +232,9 @@ class Builder:
         self.doc = doc
         self.lists = Lists(doc)
         self.img_n = 0
+        self.line = 1.25   # paragraph line spacing
+        self.pad = 1.0     # scale for cell padding
+        self.tsize = 9.5   # table body text size
 
     # ---- inline content -> runs
     def inline(self, p, node, st):
@@ -268,6 +271,7 @@ class Builder:
             self.inline(p, ch, s)
 
     def para(self, parent, nodes, st, **pf):
+        pf.setdefault("line", self.line)
         p = parent.add_paragraph()
         rtl_par(p, **pf)
         for n in nodes:
@@ -333,7 +337,7 @@ class Builder:
             s = dict(st)
             if "lead" in cl:
                 s.update(size=12, bold=True, color=D)
-            if "note" in cl:
+            if "note" in cl or "muted" in cl:
                 s.update(size=9, color=INK2)
             style = t.get("style", "")
             align = "center" if "text-align:center" in style else ("both" if not st.get("in_cell") else None)
@@ -380,7 +384,7 @@ class Builder:
         table_base(tbl, [width])
         cell = tbl.cell(0, 0)
         shade_cell(cell, fill)
-        cell_margins(cell, top=110, bottom=110, side=170)
+        cell_margins(cell, top=int(110 * self.pad), bottom=int(110 * self.pad), side=170)
         if "card" in cl:
             cell_borders(cell, top=("single", 4, LINE), bottom=("single", 4, LINE), left=("single", 4, LINE),
                          right=("single", 18, G))
@@ -403,22 +407,29 @@ class Builder:
         kids = [c for c in t.children if isinstance(c, Tag)]
         style = t.get("style", "")
         m = re.search(r"grid-template-columns:(\d+)mm", style)
+        fr = re.search(r"grid-template-columns:([\d.]+)fr ([\d.]+)fr", style)
         if m:  # image + text layout
             widths = [float(m.group(1)) + 6, width - float(m.group(1)) - 6]
+        elif fr:
+            a, b2 = float(fr.group(1)), float(fr.group(2))
+            widths = [width * a / (a + b2), width * b2 / (a + b2)]
+        elif "g3" in classes(t):
+            widths = [width / 3] * 3
         else:
             widths = [width / 2] * 2
-        rows = math.ceil(len(kids) / 2)
-        tbl = parent.add_table(rows=rows, cols=2)
+        ncol = len(widths)
+        rows = math.ceil(len(kids) / ncol)
+        tbl = parent.add_table(rows=rows, cols=ncol)
         table_base(tbl, widths)
         for i, k in enumerate(kids):
-            cell = tbl.cell(i // 2, i % 2)
-            cell_margins(cell, top=40, bottom=40, side=60)
+            cell = tbl.cell(i // ncol, i % ncol)
+            cell_margins(cell, top=int(40 * self.pad), bottom=int(40 * self.pad), side=60)
             if k.name == "div" and ("card" in classes(k) or "box" in classes(k)):
-                self.boxed(cell, k, st, widths[i % 2] - 2.5)
+                self.boxed(cell, k, st, widths[i % ncol] - 2.5)
             elif k.name == "img":
-                self.image(cell, k, widths[i % 2] - 4)
+                self.image(cell, k, widths[i % ncol] - 4)
             else:
-                self.blocks(cell, k, dict(st, in_cell=True), widths[i % 2] - 3)
+                self.blocks(cell, k, dict(st, in_cell=True), widths[i % ncol] - 3)
             clean_cell(cell)
         for r in tbl.rows:
             no_split(r)
@@ -449,13 +460,13 @@ class Builder:
             no_split(tbl.rows[i], header=header)
             for j, c in enumerate(cells[:ncols]):
                 cell = tbl.cell(i, j)
-                cell_margins(cell, top=50, bottom=50, side=90)
+                cell_margins(cell, top=int(50 * self.pad), bottom=int(50 * self.pad), side=90)
                 if header:
                     shade_cell(cell, D)
                     s = dict(size=9 if small else 9.5, bold=True, color="FFFFFF")
                 else:
                     shade_cell(cell, CELL)
-                    s = dict(size=8.5 if small else 9.5, color=INK)
+                    s = dict(size=8.5 if small else self.tsize, color=INK)
                 s.update(in_cell=True, after=1)
                 self.blocks(cell, c, s, widths[j] - 3)
                 clean_cell(cell)
@@ -538,7 +549,7 @@ def sect_rtl(section):
     section._sectPr.append(el("w:bidi"))
 
 
-def footer(section):
+def footer(section, label):
     section.footer.is_linked_to_previous = False
     p = section.footer.paragraphs[0]
     rtl_par(p, after=0)
@@ -546,7 +557,7 @@ def footer(section):
     bdr = el("w:pBdr"); bdr.append(el("w:top", val="single", sz=4, space=4, color=G)); pPr.append(bdr)
     tabs = el("w:tabs"); tabs.append(el("w:tab", val="left", pos=int(CONTENT_W * 56.7))); pPr.append(tabs)
     run(p, "العقول الواعدة", size=8.5, bold=True, color=D)
-    run(p, "  ·  د. أمل سعد سعيد القرني  ·  الملف التفصيلي للمبادرة", size=8.5, color=INK2)
+    run(p, "  ·  د. أمل سعد سعيد القرني  ·  " + label, size=8.5, color=INK2)
     run(p, "\t", size=8.5)
     r = run(p, "", size=8.5, bold=True, color=G)
     for kind, text in (("begin", None), (None, " PAGE "), ("separate", None), (None, "1"), ("end", None)):
@@ -558,44 +569,114 @@ def footer(section):
             tt = OxmlElement("w:t"); tt.text = text; r._r.append(tt)
 
 
+def page_setup(sec, margin=MARGIN, label=None, number=True):
+    sec.page_width, sec.page_height = Mm(210), Mm(297)
+    for side in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
+        setattr(sec, side, Mm(margin))
+    sec.bottom_margin = Mm(margin + 2)
+    sec.footer_distance = Mm(8)
+    sect_rtl(sec)
+    if label:
+        footer(sec, label)
+    if number:
+        sec._sectPr.append(el("w:pgNumType", start=1))
+
+
+def dossier(doc, b, soup):
+    s0 = doc.sections[0]
+    page_setup(s0, margin=0, number=False)
+    s0.header_distance = s0.footer_distance = Mm(0)
+    p = doc.paragraphs[0] if doc.paragraphs else doc.add_paragraph()
+    rtl_par(p, align="center", after=0, line=1.0)
+    p.add_run().add_picture(COVER, height=Mm(296))
+    s1 = doc.add_section(WD_SECTION.NEW_PAGE)
+    page_setup(s1, label="الملف التفصيلي للمبادرة")
+    for i, sec in enumerate(soup.body.find_all("section", recursive=False)):
+        if i and sec.find("h2") and ("ملحق" in sec.find("h2").get_text()):
+            p = doc.add_paragraph(); p.add_run().add_break(WD_BREAK.PAGE)
+        b.block(doc, sec, dict(size=10.5, color=INK), CONTENT_W)
+
+
+def first_par(doc):
+    p = doc.paragraphs[0] if doc.paragraphs else doc.add_paragraph()
+    return p
+
+
+def qa(doc, b, soup):
+    page_setup(doc.sections[0], margin=16, label="أسئلة لجنة التحكيم المتوقعة والإجابات المقترحة")
+    body = soup.body
+    hdr = body.find("div", class_="hdr")
+    if hdr:
+        hdr.decompose()
+    doc.element.body.remove(first_par(doc)._p)
+    for card in body.find_all("div", class_="card"):
+        card["style"] = ""
+    b.blocks(doc, body, dict(size=10.5, color=INK), 210 - 32)
+
+
+def summary(doc, b, soup):
+    W = 210 - 28
+    b.line, b.pad, b.tsize = 1.08, 0.3, 8.5
+    sec = doc.sections[0]
+    page_setup(sec, margin=12, number=False)
+    sec.left_margin = sec.right_margin = Mm(14)
+    sec.top_margin, sec.bottom_margin = Mm(8), Mm(15)
+    # footer: author line (as in the PDF's bottom band)
+    sec.footer.is_linked_to_previous = False
+    fp = sec.footer.paragraphs[0]
+    rtl_par(fp, after=0)
+    bdr = el("w:pBdr"); bdr.append(el("w:top", val="single", sz=6, space=4, color=G)); fp._p.get_or_add_pPr().append(bdr)
+    run(fp, "د. أمل سعد سعيد القرني", size=8.5, bold=True, color=D)
+    run(fp, "  ·  مساعدة إدارية – سفيرة الثقافة المؤسسية · روضة القاعدة الجوية للبنات بالطائف · دكتوراه في أصول التربية الإسلامية – جامعة أم القرى",
+        size=8, color=INK2)
+    doc.element.body.remove(first_par(doc)._p)
+    page = soup.body.find("div")
+    band, content = [c for c in page.find_all("div", recursive=False)][:2]
+    # header band: dark cell with the band's text lines + the mini tree image
+    tbl = doc.add_table(rows=1, cols=2)
+    table_base(tbl, [W - 46, 46])
+    c_txt, c_img = tbl.cell(0, 0), tbl.cell(0, 1)
+    for c in (c_txt, c_img):
+        shade_cell(c, D)
+        cell_margins(c, top=90, bottom=70, side=200)
+    sizes = [(8.5, False, GOLDLT), (26, True, "FFFFFF"), (11.5, False, "EAF0EC"), (10, True, GOLDLT)]
+    for line, (sz, bold, col) in zip([d for d in band.find_all("div", recursive=False)], sizes):
+        p = c_txt.add_paragraph()
+        rtl_par(p, after=1, line=1.1)
+        run(p, norm(line.get_text()).strip(), size=sz, bold=bold, color=col)
+    img = band.find("img")
+    if img:
+        b.image(c_img, img, 30)
+    clean_cell(c_txt); clean_cell(c_img)
+    b.spacer(doc)
+    for t in content.find_all(["table"]):
+        for td in t.find_all("td"):
+            td["style"] = ""
+    b.blocks(doc, content, dict(size=9.4, color=INK, after=1), W)
+    # the trailing paragraphs after the last table: keep them tiny so the page holds
+    body = doc.element.body
+    for pel in body.findall(qn("w:p"))[-2:]:
+        if not "".join(t.text or "" for t in pel.iter(qn("w:t"))):
+            pPr = pel.get_or_add_pPr()
+            sp = el("w:spacing", before=0, after=0, line=20, lineRule="exact"); pPr.append(sp)
+            rPr = el("w:rPr"); rPr.append(el("w:sz", val=2)); rPr.append(el("w:szCs", val=2)); pPr.append(rPr)
+
+
+KIND = sys.argv[4] if len(sys.argv) > 4 else "dossier"
+TITLES = {"dossier": "الملف التفصيلي للمبادرة", "summary": "الملخص التنفيذي", "qa": "أسئلة اللجنة المتوقعة والإجابات المقترحة"}
+
+
 def main():
     soup = BeautifulSoup(open(SRC, encoding="utf-8").read(), "lxml")
     doc = Document()
     setup(doc)
     props = doc.core_properties
-    props.title = "العقول الواعدة – الملف التفصيلي للمبادرة"
+    props.title = "العقول الواعدة – " + TITLES[KIND]
     props.subject = "المنظومة المؤسسية لاستثمار المعرفة البحثية وتطوير رياض الأطفال"
     props.author = "د. أمل سعد سعيد القرني"
     props.language = "ar-SA"
-
-    # cover: full-bleed image section
-    s0 = doc.sections[0]
-    s0.page_width, s0.page_height = Mm(210), Mm(297)
-    for side in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
-        setattr(s0, side, Mm(0))
-    s0.header_distance = s0.footer_distance = Mm(0)
-    sect_rtl(s0)
-    p = doc.paragraphs[0] if doc.paragraphs else doc.add_paragraph()
-    rtl_par(p, align="center", after=0, line=1.0)
-    p.add_run().add_picture(COVER, height=Mm(296))
-
-    s1 = doc.add_section(WD_SECTION.NEW_PAGE)
-    for side in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
-        setattr(s1, side, Mm(MARGIN))
-    s1.bottom_margin = Mm(20)
-    s1.footer_distance = Mm(9)
-    sect_rtl(s1)
-    footer(s1)
-    pg = el("w:pgNumType", start=1)
-    s1._sectPr.append(pg)
-
     b = Builder(doc)
-    body = soup.body
-    sections = body.find_all("section", recursive=False)
-    for i, sec in enumerate(sections):
-        if i and sec.find("h2") and ("ملحق" in sec.find("h2").get_text()):
-            p = doc.add_paragraph(); p.add_run().add_break(WD_BREAK.PAGE)
-        b.block(doc, sec, dict(size=10.5, color=INK), CONTENT_W)
+    {"dossier": dossier, "summary": summary, "qa": qa}[KIND](doc, b, soup)
 
     for z in doc.settings.element.findall(qn("w:zoom")):
         z.set(qn("w:percent"), "100")

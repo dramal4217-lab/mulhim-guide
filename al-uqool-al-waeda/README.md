@@ -11,10 +11,12 @@
 | 3 | `03_الملف_التفصيلي_للمبادرة.pdf` | الملف الرسمي للتقديم (16 صفحة) بالهوية البصرية نفسها |
 | 3ب | `03_الملف_التفصيلي_للمبادرة.docx` | نسخة Word قابلة للتعديل من الملف التفصيلي (غلاف + 14 صفحة)، من اليمين إلى اليسار، بالجداول والصور والوسوم نفسها |
 | 4 | `04_الملخص_التنفيذي_صفحة_واحدة.pdf` | ملخص تنفيذي للجنة في صفحة واحدة |
+| 4ب | `04_الملخص_التنفيذي_صفحة_واحدة.docx` | نسخة Word قابلة للتعديل من الملخص التنفيذي (صفحة واحدة) |
 | 5 | `05_نص_الإلقاء_5_دقائق.pdf` | نص إلقاء مدته 5 دقائق، مع أرقام الشرائح والتوقيت |
 | 6 | `06_تصميم_المنصة_ولوحة_المؤشرات.pdf` + `platform-screens/` | التصميم البصري للمنصة ولوحة المؤشرات (نموذج تصوري) |
 | 7 | `07_البطاقة_التعريفية.pdf` | بطاقة تعريفية بوجهين (A5) |
 | 8 | `08_أسئلة_اللجنة_والإجابات.pdf` | 15 سؤالًا متوقعًا وإجاباتها المقترحة |
+| 8ب | `08_أسئلة_اللجنة_والإجابات.docx` | نسخة Word قابلة للتعديل من أسئلة اللجنة والإجابات |
 | 9 | `09_مصفوفة_الابتكار_والقيمة.pdf` | مصفوفة الابتكار والقيمة المؤسسية والاستدامة والأثر |
 | 10 | `10_الشواهد_الناقصة_والإجراءات.pdf` | 16 شاهدًا ناقصًا، مع الإجراء والمسؤول والأولوية |
 | 11 | `11_العرض_السينمائي_التفاعلي.html` | عرض سينمائي متحرك من 12 مشهدًا (نحو 3 دقائق) يعمل في المتصفح دون إنترنت |
@@ -44,7 +46,9 @@ node source/render_assets.js <assets> 1.25                     # تحويلها 
 node source/render_platform.js source/platform.html <assets>   # شاشات المنصة
 python3 source/build_pptx.py <assets> deck.pptx                # العرض التقديمي
 python3 source/docs.py <assets> <html_dir> && node source/render_docs.js <html_dir> <pdf_dir>
-python3 source/docx_dossier.py <html_dir>/01_الملف_التفصيلي.html cover.png out.docx   # نسخة Word (الغلاف من render_cover.js)
+python3 source/docx_dossier.py <html_dir>/01_الملف_التفصيلي.html cover.png out.docx dossier   # الغلاف من render_cover.js
+python3 source/docx_dossier.py <html_dir>/02_الملخص_التنفيذي.html - out.docx summary
+python3 source/docx_dossier.py <html_dir>/08_أسئلة_اللجنة_والإجابات.html - out.docx qa
 python3 source/cine.py <assets> fonts cinematic.html           # العرض السينمائي
 node source/record_cine.js cinematic.html <frames> 24          # تسجيل الإطارات ثم ffmpeg
 ```
